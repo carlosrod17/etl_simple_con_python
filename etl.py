@@ -1,5 +1,5 @@
 """
-scouting.py
+etl.py
 ===========
 Versión en script del notebook de scouting de datos de e-commerce.
 
@@ -11,8 +11,8 @@ Pasos que ejecuta:
   5. Escribe el modelo en estrella limpio  →  output/parquet/
 
 Uso:
-  python scouting.py
-  python scouting.py --log-level DEBUG
+  python etl.py
+  python etl.py --log-level DEBUG
 """
 
 import argparse
@@ -408,7 +408,7 @@ def main() -> None:
             continue
         write_parquet(df, OUT_PARQUET / f"{table_name}.parquet", log)
 
-    log.info("=== FIN SCOUTING ===")
+    log.info("=== FIN ETL ===")
 
 
 if __name__ == "__main__":
