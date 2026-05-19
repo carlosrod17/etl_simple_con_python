@@ -1,22 +1,24 @@
 # E-Commerce Data Scouting
 
 Proyecto de exploración y validación de calidad sobre un modelo de datos de e-commerce.  
-Incluye un notebook de scouting interactivo y un script Python listo para ejecutarse en pipeline.
+Incluye un notebook de scouting interactivo y un script Python listo para ejecutarse en pipeline, con soporte para ejecución local y sobre AWS S3.
 
 ```
-data/                         ← CSVs de entrada
+data/                         ← CSVs de entrada (ejecución local)
 output/
-  csv/                        ← Tablas analíticas agregadas
-  parquet/                    ← Modelo en estrella limpio
-scouting.ipynb                ← Notebook de exploración
-etl.py                        ← Script de producción
+  csv/                        ← Tablas analíticas agregadas (local)
+  parquet/                    ← Modelo en estrella limpio (local)
+scouting.ipynb                ← Notebook de exploración local
+s3_uploader.ipynb             ← Notebook para subir datos crudos a S3
+etl.py                        ← Script de producción local
+etl_s3.py                     ← Script de producción sobre S3
 ```
 
 ---
 
 ## Fuentes de datos
 
-Todos los ficheros de entrada son CSV ubicados en `data/`. El modelo sigue una arquitectura en estrella con dos tablas de hechos y nueve dimensiones.
+Todos los ficheros de entrada son CSV. El modelo sigue una arquitectura en estrella con dos tablas de hechos y nueve dimensiones.
 
 **Tablas de hechos**
 
@@ -82,7 +84,7 @@ Para los chequeos de rango numérico (inventory, promotions, reviews) se aplica 
 
 ## Analítica
 
-Las siguientes tablas agregadas se generan a partir de las tablas de hechos y se escriben en `output/csv/`:
+Las siguientes tablas agregadas se generan a partir de las tablas de hechos y se escriben en `output/csv/` (local) o en el prefijo `processed/` de S3:
 
 ### `top_customers.csv`
 Top 5 clientes por gasto total (`total_amount` acumulado en `orders`).  
@@ -100,22 +102,33 @@ Permite detectar estacionalidad, tendencias de crecimiento y caídas puntuales.
 
 ---
 
-## Guardado
+## Ejecución local
 
-El script `scouting.py` escribe dos tipos de salida:
+El script `etl.py` lee los CSVs desde `data/` y escribe las salidas en local.
 
-### Tablas analíticas — `output/csv/`
+```bash
+pip install -r requirements.txt
+
+python etl.py                    # log nivel INFO
+python etl.py --log-level DEBUG  # log detallado
+```
+
+Las rutas de entrada y salida están definidas como constantes al inicio de `etl.py`:
+
+```python
+INPUT_DIR   = Path("data")
+OUT_CSV     = Path("output/csv")
+OUT_PARQUET = Path("output/parquet")
+```
+
+### Salidas locales
 
 ```
 output/csv/
   top_customers.csv
   top_product.csv
   monthly_sales.csv
-```
 
-### Modelo en estrella — `output/parquet/`
-
-```
 output/parquet/
   fact_order_items.parquet
   fact_orders.parquet
@@ -130,24 +143,63 @@ output/parquet/
   dim_warehouses.parquet
 ```
 
-Los directorios de salida se crean automáticamente si no existen.  
-Si una tabla no pudo cargarse, se omite su fichero de salida y se registra un warning en el log.
+---
+
+## Ejecución sobre S3
+
+### 1. Subida de datos crudos
+
+El notebook `s3_uploader.ipynb` sube los CSVs locales a un bucket de S3 bajo el prefijo `raw/`:
+
+```
+s3://<bucket>/raw/ecommerce_order_items.csv
+s3://<bucket>/raw/ecommerce_orders.csv
+...
+```
+
+### 2. ETL sobre S3
+
+El script `etl_s3.py` replica la lógica de `etl.py` pero leyendo desde el prefijo `raw/` y escribiendo en el prefijo `processed/` del mismo bucket:
+
+```
+s3://<bucket>/raw/          ← entrada
+s3://<bucket>/processed/
+  csv/
+    top_customers.csv
+    top_product.csv
+    monthly_sales.csv
+  parquet/
+    fact_order_items.parquet
+    fact_orders.parquet
+    dim_customers.parquet
+    ...
+```
+
+```bash
+python etl_s3.py                    # log nivel INFO
+python etl_s3.py --log-level DEBUG  # log detallado
+```
+
+Las constantes de configuración de S3 están definidas al inicio de `etl_s3.py`:
+
+```python
+S3_BUCKET    = "<nombre-del-bucket>"
+S3_PREFIX_IN  = "raw/"
+S3_PREFIX_OUT = "processed/"
+```
+
+### Credenciales AWS
+
+`etl_s3.py` y `s3_uploader.ipynb` utilizan `boto3` para acceder a S3. Las credenciales se resuelven por el orden estándar de boto3: variables de entorno, fichero `~/.aws/credentials` o rol IAM asociado a la instancia/entorno de ejecución.
 
 ---
 
-## Ejecución
+## Instalación
 
 ```bash
 pip install -r requirements.txt
-
-python scouting.py                    # log nivel INFO
-python scouting.py --log-level DEBUG  # log detallado
 ```
 
-Las rutas de entrada y salida están definidas como constantes al inicio de `scouting.py`:
+`requirements.txt` incluye, entre otras dependencias: `pandas`, `pyarrow` y `boto3`.
 
-```python
-INPUT_DIR   = Path("data")
-OUT_CSV     = Path("output/csv")
-OUT_PARQUET = Path("output/parquet")
-```
+Los directorios de salida (local o rutas S3) se crean automáticamente si no existen. Si una tabla no pudo cargarse, se omite su fichero de salida y se registra un warning en el log.
